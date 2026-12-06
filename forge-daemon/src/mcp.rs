@@ -162,21 +162,15 @@ async fn handle_tool_call(request: &Value, state: &AppState, id: &Value) -> Valu
             let Some(command) = arg_str(&args, "command") else {
                 return jsonrpc_error(id, -32602, "missing required argument: command");
             };
-            let merged_dir = state
-                .sandboxes
-                .read()
-                .await
-                .get(thread_id)
-                .map(|h| h.merged_dir.clone());
-            let Some(merged_dir) = merged_dir else {
+            let sandbox = state.sandboxes.read().await.get(thread_id).cloned();
+            let Some(sandbox) = sandbox else {
                 return jsonrpc_error(id, -32000, "sandbox not found");
             };
             let timeout_ms = args
                 .get("timeout_ms")
                 .and_then(Value::as_u64)
                 .unwrap_or(DEFAULT_EXEC_TIMEOUT_MS);
-            match overlay::exec_in_sandbox(&merged_dir, command, timeout_ms, &state.active_pids)
-                .await
+            match overlay::exec_in_sandbox(&sandbox, command, timeout_ms, &state.active_pids).await
             {
                 Ok(result) => {
                     let payload = serde_json::to_value(&result).unwrap_or_else(|_| json!({}));

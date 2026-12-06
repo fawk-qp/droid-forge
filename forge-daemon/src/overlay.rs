@@ -99,7 +99,7 @@ impl MountBackend for UnsupportedMountBackend {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SandboxHandle {
     pub thread_id: String,
     pub merged_dir: PathBuf,
@@ -176,11 +176,18 @@ pub fn create_env(
 }
 
 pub fn destroy_env(handle: &SandboxHandle, backend: &dyn MountBackend) -> Result<()> {
+    tracing::info!(
+        thread_id = %handle.thread_id,
+        merged_dir = %handle.merged_dir.display(),
+        "destroying sandbox"
+    );
     let merged = &handle.merged_dir;
     for name in ["dev", "sys", "proc"] {
         let _ = backend.unmount_lazy(&merged.join(name));
     }
-    backend.unmount_lazy(merged)?;
+    backend
+        .unmount_lazy(merged)
+        .map_err(|e| anyhow!("failed to unmount {}: {e}", merged.display()))?;
     if let Some(thread_dir) = merged.parent() {
         let _ = std::fs::remove_dir_all(thread_dir);
     }
@@ -188,13 +195,19 @@ pub fn destroy_env(handle: &SandboxHandle, backend: &dyn MountBackend) -> Result
 }
 
 pub async fn exec_in_sandbox(
-    merged_dir: &Path,
+    handle: &SandboxHandle,
     command: &str,
     timeout_ms: u64,
     active_pids: &RwLock<HashSet<i32>>,
 ) -> Result<ExecResult> {
+    tracing::info!(
+        thread_id = %handle.thread_id,
+        merged_dir = %handle.merged_dir.display(),
+        %command,
+        "executing in sandbox"
+    );
     let child = Command::new("chroot")
-        .arg(merged_dir)
+        .arg(&handle.merged_dir)
         .arg("/bin/bash")
         .arg("-c")
         .arg(command)
@@ -297,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn sanitize_thread_id_accepts_valid() {
+    fn sanitize_thread_id_accepts_valid() -> anyhow::Result<()> {
         for id in ["a", "thread-1", "Agent_42"] {
             assert_eq!(sanitize_thread_id(id).ok().as_deref(), Some(id));
         }
@@ -306,10 +319,11 @@ mod tests {
             sanitize_thread_id(&longest).ok().as_deref(),
             Some(longest.as_str())
         );
+        Ok(())
     }
 
     #[test]
-    fn sanitize_thread_id_rejects_invalid() {
+    fn sanitize_thread_id_rejects_invalid() -> anyhow::Result<()> {
         for id in [
             "",
             "../escape",
@@ -325,37 +339,39 @@ mod tests {
             );
         }
         assert!(sanitize_thread_id(&"x".repeat(65)).is_err());
+        Ok(())
     }
 
     #[test]
-    fn create_and_destroy_env_lifecycle() {
-        let base = tempfile::tempdir().unwrap();
-        let root = tempfile::tempdir().unwrap();
+    fn create_and_destroy_env_lifecycle() -> anyhow::Result<()> {
+        let base = tempfile::tempdir()?;
+        let root = tempfile::tempdir()?;
         let backend = MockMountBackend::default();
 
-        let handle =
-            create_env("t1", base.path(), root.path(), &backend).expect("create_env failed");
+        let handle = create_env("t1", base.path(), root.path(), &backend)?;
         assert_eq!(handle.thread_id, "t1");
         assert!(handle.merged_dir.is_dir());
         assert!(root.path().join("t1").join("upper").is_dir());
         assert_eq!(backend.mounts().len(), 1);
         assert_eq!(backend.binds().len(), 3);
 
-        destroy_env(&handle, &backend).expect("destroy_env failed");
+        destroy_env(&handle, &backend)?;
         assert!(!handle.merged_dir.exists());
         assert!(!root.path().join("t1").exists());
 
         let unmounts = backend.unmounts();
         assert_eq!(unmounts.len(), 4);
         assert_eq!(unmounts.last(), Some(&handle.merged_dir));
+        Ok(())
     }
 
     #[test]
-    fn create_env_rejects_bad_thread_id() {
-        let base = tempfile::tempdir().unwrap();
-        let root = tempfile::tempdir().unwrap();
+    fn create_env_rejects_bad_thread_id() -> anyhow::Result<()> {
+        let base = tempfile::tempdir()?;
+        let root = tempfile::tempdir()?;
         let backend = MockMountBackend::default();
         assert!(create_env("../x", base.path(), root.path(), &backend).is_err());
         assert!(backend.mounts().is_empty());
+        Ok(())
     }
 }

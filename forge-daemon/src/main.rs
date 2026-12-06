@@ -21,12 +21,20 @@ struct Args {
     bind: SocketAddr,
 
     /// Base Android rootfs image for sandboxes
-    #[arg(long, env = "FORGE_BASE_ROOTFS")]
-    base_rootfs: Option<PathBuf>,
+    #[arg(
+        long,
+        env = "FORGE_BASE_ROOTFS",
+        default_value = "/data/local/nhsystem/kali-arm64"
+    )]
+    base_rootfs: PathBuf,
 
     /// Directory holding per-sandbox root filesystems
-    #[arg(long, env = "FORGE_SANDBOX_ROOT")]
-    sandbox_root: Option<PathBuf>,
+    #[arg(
+        long,
+        env = "FORGE_SANDBOX_ROOT",
+        default_value = "/data/local/tmp/droid-forge/sandboxes"
+    )]
+    sandbox_root: PathBuf,
 
     /// Directory for captured screenshots
     #[arg(long, env = "FORGE_SCREENSHOT_DIR")]
@@ -51,17 +59,11 @@ async fn main() -> Result<()> {
     #[cfg(not(unix))]
     let backend: Arc<dyn overlay::MountBackend> = Arc::new(overlay::UnsupportedMountBackend);
 
-    let base_rootfs = args
-        .base_rootfs
-        .clone()
-        .unwrap_or_else(|| PathBuf::from("/"));
-    let sandbox_root = args
-        .sandbox_root
-        .clone()
-        .unwrap_or_else(|| PathBuf::from("/tmp/forge-sandboxes"));
-    std::fs::create_dir_all(&sandbox_root)?;
-
-    let state = Arc::new(AppState::new(base_rootfs, sandbox_root, backend));
+    let state = Arc::new(AppState::new(
+        args.base_rootfs.clone(),
+        args.sandbox_root.clone(),
+        backend,
+    ));
     let app = Router::new()
         .route("/", get(context_hud::oled_hud_page))
         .route("/ws", get(mcp::ws_handler))
