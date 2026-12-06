@@ -1,4 +1,5 @@
 mod context_hud;
+mod hardware;
 mod mcp;
 mod overlay;
 mod state;
@@ -68,6 +69,14 @@ async fn main() -> Result<()> {
     if let Some(dir) = args.screenshot_dir.clone() {
         context_hud::spawn_screenshot_watcher(state.clone(), dir);
     }
+
+    hardware::spawn_alert_slider_watcher(
+        state.clone(),
+        args.slider_dev
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned()),
+    );
+    hardware::spawn_battery_guard(state.clone());
 
     let app = Router::new()
         .route("/", get(context_hud::oled_hud_page))
