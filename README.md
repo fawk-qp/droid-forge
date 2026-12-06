@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./assets/banner.svg" alt="droid-forge — aarch64 NetHunter OverlayFS Daemon &amp; Windows MCP Bridge" width="100%" />
+</p>
+
 # droid-forge
 
 `droid-forge` pairs a Windows x64 stdio MCP bridge (`forge-bridge`) with an `aarch64` musl daemon (`forge-daemon`) on a rooted OnePlus 6 running Kali NetHunter. It mounts per-thread OverlayFS sandboxes over the NetHunter rootfs, exposes Android host tools over WebSocket JSON-RPC 2.0, and enforces hardware safety limits.
@@ -12,7 +16,9 @@
 
 > **Target note:** `forge-daemon` runs as `root` on the OnePlus 6 for OverlayFS mounts, `chroot`, and `sysfs` writes, while `forge-bridge` runs on Windows x64 over `adb forward`.
 
----
+<p align="center">
+  <img src="./assets/divider.svg" alt="" width="100%" />
+</p>
 
 ## Hardware Safety & Isolation
 
@@ -20,7 +26,9 @@
 - **OverlayFS Isolation:** Each `thread_id` mounts separate `upper`/`work`/`merged` layers over the read-only Kali NetHunter base rootfs (`/data/local/nhsystem/kali-arm64`) with recursive bind mounts for `/dev`, `/proc`, and `/sys`. `sandbox_destroy` lazily unmounts those targets (`MNT_DETACH`) and wipes the thread directory without modifying the base rootfs.
 - **Battery Guard:** Polls `/sys/class/power_supply/battery` every `10 s` and drives `input_suspend` (falling back to inverted `charging_enabled`) with hysteresis: suspends charging at `>= 52%` or `>= 42.0 °C`, and resumes only at `<= 48%` and `< 39.0 °C`.
 
----
+<p align="center">
+  <img src="./assets/divider.svg" alt="" width="100%" />
+</p>
 
 ## Runtime Workflow
 
@@ -35,7 +43,9 @@ flowchart TD
 - **Host bridge (`forge-bridge`):** Forwards stdio JSON-RPC lines to `ws://127.0.0.1:9090/ws`, pushes `forge/hud_update` (`agent_status` and `git diff --stat`) on `--hud-interval-secs`, and writes incoming `forge/screenshot` payloads into `.forge-context/`.
 - **Device daemon (`forge-daemon`):** Serves the `#000000` OLED HUD at `/` and MCP JSON-RPC 2.0 (`2025-06-18`) at `/ws`; when `--screenshot-dir` is set, watches for new PNG/JPEG files and emits JPEG thumbnails (`max 1280x2280`).
 
----
+<p align="center">
+  <img src="./assets/divider.svg" alt="" width="100%" />
+</p>
 
 ## MCP Tools Reference
 
@@ -50,7 +60,9 @@ All tool calls use JSON-RPC 2.0 over WebSocket (`initialize`, `ping`, `tools/lis
 | **Device** | `device_input` | `action` (`tap`: `x`, `y`; `swipe`: `x`, `y`, `x2`, `y2`; `text`: `text`; `key`: `text` as key name/code): runs Android `input`; returns `exit_code`, `stdout`, `stderr`. |
 | **Device** | `device_logcat` | `filter?` (default `*:W`), `lines?` (default `100`, clamped `1..=1000`): runs `logcat -d -t <lines> <filter>`; returns `exit_code`, `stdout`, `stderr`. |
 
----
+<p align="center">
+  <img src="./assets/divider.svg" alt="" width="100%" />
+</p>
 
 ## Deep-Dives
 
@@ -131,7 +143,9 @@ cargo build --release -p forge-daemon --target aarch64-unknown-linux-musl
 
 </details>
 
----
+<p align="center">
+  <img src="./assets/divider.svg" alt="" width="100%" />
+</p>
 
 ## Quick Start (Build & Deploy)
 
