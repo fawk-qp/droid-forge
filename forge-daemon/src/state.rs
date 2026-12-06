@@ -37,6 +37,10 @@ pub struct DaemonEvent {
     pub kind: &'static str,
     #[serde(flatten)]
     pub snapshot: HudSnapshot,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filename: Option<String>,
 }
 
 impl DaemonEvent {
@@ -44,6 +48,17 @@ impl DaemonEvent {
         Self {
             kind: "forge/hud_state",
             snapshot,
+            data: None,
+            filename: None,
+        }
+    }
+
+    pub fn screenshot(data: String, filename: String, snapshot: HudSnapshot) -> Self {
+        Self {
+            kind: "forge/screenshot",
+            snapshot,
+            data: Some(data),
+            filename: Some(filename),
         }
     }
 }

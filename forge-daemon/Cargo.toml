@@ -6,7 +6,10 @@ edition = "2021"
 [dependencies]
 anyhow.workspace = true
 axum = { version = "0.8", features = ["ws"] }
+base64.workspace = true
 clap.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+notify = "6.1"
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -1,7 +1,93 @@
+use crate::state::{AppState, DaemonEvent};
+use anyhow::{Context, Result};
 use axum::response::Html;
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use tracing::warn;
 
 pub async fn oled_hud_page() -> Html<&'static str> {
     Html(OLED_PAGE)
+}
+
+const SCREENSHOT_EXTENSIONS: [&str; 3] = ["png", "jpg", "jpeg"];
+const SCREENSHOT_SETTLE_MS: u64 = 350;
+
+pub fn compress_image_bytes(raw: &[u8], max_w: u32, max_h: u32) -> Result<String> {
+    let img = image::load_from_memory(raw).context("failed to decode image")?;
+    let thumb = img.thumbnail(max_w, max_h);
+    let mut out = std::io::Cursor::new(Vec::new());
+    thumb
+        .write_to(&mut out, image::ImageFormat::Jpeg)
+        .context("failed to encode jpeg")?;
+    Ok(B64.encode(out.into_inner()))
+}
+
+fn is_screenshot_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| SCREENSHOT_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+async fn handle_screenshot_file(state: Arc<AppState>, path: PathBuf) {
+    // screencap writes are not atomic; give Android time to finish flushing
+    tokio::time::sleep(Duration::from_millis(SCREENSHOT_SETTLE_MS)).await;
+    let Ok(raw) = tokio::fs::read(&path).await else {
+        return;
+    };
+    let filename = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("screenshot")
+        .to_string();
+    let Ok(Ok(b64)) =
+        tokio::task::spawn_blocking(move || compress_image_bytes(&raw, 1280, 2280)).await
+    else {
+        return;
+    };
+    let snapshot = state.hud_snapshot().await;
+    let _ = state
+        .events_tx
+        .send(DaemonEvent::screenshot(b64, filename, snapshot));
+}
+
+pub fn spawn_screenshot_watcher(state: Arc<AppState>, watch_dir: PathBuf) {
+    if !watch_dir.is_dir() {
+        warn!(dir = %watch_dir.display(), "screenshot watch dir missing; watcher disabled");
+        return;
+    }
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut watcher = match RecommendedWatcher::new(tx, notify::Config::default()) {
+        Ok(watcher) => watcher,
+        Err(e) => {
+            warn!(error = %e, "failed to create screenshot watcher");
+            return;
+        }
+    };
+    if let Err(e) = watcher.watch(&watch_dir, RecursiveMode::NonRecursive) {
+        warn!(error = %e, dir = %watch_dir.display(), "failed to watch screenshot dir");
+        return;
+    }
+
+    let handle = tokio::runtime::Handle::current();
+    std::thread::spawn(move || {
+        let _watcher = watcher;
+        while let Ok(Ok(event)) = rx.recv() {
+            if !matches!(event.kind, EventKind::Create(_) | EventKind::Modify(_)) {
+                continue;
+            }
+            for path in event.paths {
+                if is_screenshot_file(&path) {
+                    let state = state.clone();
+                    handle.spawn(handle_screenshot_file(state, path));
+                }
+            }
+        }
+    });
 }
 
 const OLED_PAGE: &str = r#"<!doctype html>

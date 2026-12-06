@@ -64,6 +64,11 @@ async fn main() -> Result<()> {
         args.sandbox_root.clone(),
         backend,
     ));
+
+    if let Some(dir) = args.screenshot_dir.clone() {
+        context_hud::spawn_screenshot_watcher(state.clone(), dir);
+    }
+
     let app = Router::new()
         .route("/", get(context_hud::oled_hud_page))
         .route("/ws", get(mcp::ws_handler))

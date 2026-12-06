@@ -179,7 +179,122 @@ async fn handle_tool_call(request: &Value, state: &AppState, id: &Value) -> Valu
                 Err(e) => jsonrpc_error(id, -32000, &e.to_string()),
             }
         }
+        "device_screenshot" => {
+            match tokio::process::Command::new("screencap")
+                .arg("-p")
+                .output()
+                .await
+            {
+                Ok(out) if out.status.success() => {
+                    let raw = out.stdout;
+                    match tokio::task::spawn_blocking(move || {
+                        crate::context_hud::compress_image_bytes(&raw, 1080, 2280)
+                    })
+                    .await
+                    {
+                        Ok(Ok(b64)) => jsonrpc_response(
+                            id,
+                            json!({
+                                "content": [{
+                                    "type": "image",
+                                    "data": b64,
+                                    "mimeType": "image/jpeg",
+                                }]
+                            }),
+                        ),
+                        Ok(Err(e)) => jsonrpc_error(id, -32000, &e.to_string()),
+                        Err(e) => jsonrpc_error(id, -32000, &e.to_string()),
+                    }
+                }
+                Ok(out) => jsonrpc_error(
+                    id,
+                    -32000,
+                    &format!(
+                        "screencap failed: {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    ),
+                ),
+                Err(e) => jsonrpc_error(id, -32000, &e.to_string()),
+            }
+        }
+        "device_input" => {
+            let Some(action) = arg_str(&args, "action") else {
+                return jsonrpc_error(id, -32602, "missing required argument: action");
+            };
+            match device_input_args(&args, action) {
+                Ok(input_args) => run_android_command(id, "input", input_args).await,
+                Err(e) => jsonrpc_error(id, -32602, &e.to_string()),
+            }
+        }
+        "device_logcat" => {
+            let filter = arg_str(&args, "filter").unwrap_or("*:W");
+            let lines = args
+                .get("lines")
+                .and_then(Value::as_u64)
+                .unwrap_or(100)
+                .clamp(1, 1000);
+            run_android_command(
+                id,
+                "logcat",
+                vec![
+                    "-d".into(),
+                    "-t".into(),
+                    lines.to_string(),
+                    filter.to_string(),
+                ],
+            )
+            .await
+        }
         _ => jsonrpc_error(id, -32602, "unknown tool"),
+    }
+}
+
+fn device_input_args(args: &Value, action: &str) -> anyhow::Result<Vec<String>> {
+    let coord = |key: &str| -> anyhow::Result<String> {
+        args.get(key)
+            .and_then(Value::as_i64)
+            .map(|v| v.to_string())
+            .ok_or_else(|| anyhow::anyhow!("missing required argument: {key}"))
+    };
+
+    match action {
+        "tap" => Ok(vec!["tap".into(), coord("x")?, coord("y")?]),
+        "swipe" => Ok(vec![
+            "swipe".into(),
+            coord("x")?,
+            coord("y")?,
+            coord("x2")?,
+            coord("y2")?,
+        ]),
+        "text" => {
+            let text = arg_str(args, "text")
+                .ok_or_else(|| anyhow::anyhow!("missing required argument: text"))?;
+            Ok(vec!["text".into(), text.to_string()])
+        }
+        "key" => {
+            let key = arg_str(args, "text")
+                .ok_or_else(|| anyhow::anyhow!("missing required argument: text"))?;
+            Ok(vec!["keyevent".into(), key.to_string()])
+        }
+        other => Err(anyhow::anyhow!("invalid action: {other}")),
+    }
+}
+
+async fn run_android_command(id: &Value, program: &str, args: Vec<String>) -> Value {
+    match tokio::process::Command::new(program)
+        .args(&args)
+        .output()
+        .await
+    {
+        Ok(out) => {
+            let payload = json!({
+                "exit_code": out.status.code(),
+                "stdout": String::from_utf8_lossy(&out.stdout),
+                "stderr": String::from_utf8_lossy(&out.stderr),
+            });
+            jsonrpc_response(id, tool_result(payload))
+        }
+        Err(e) => jsonrpc_error(id, -32000, &e.to_string()),
     }
 }
 
@@ -219,6 +334,41 @@ fn tools_list() -> Value {
                         "timeout_ms": { "type": "integer", "minimum": 1, "default": DEFAULT_EXEC_TIMEOUT_MS }
                     },
                     "required": ["thread_id", "command"]
+                }
+            },
+            {
+                "name": "device_screenshot",
+                "description": "Capture the device screen via screencap and return a compressed JPEG image",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {}
+                }
+            },
+            {
+                "name": "device_input",
+                "description": "Inject input into the Android device (tap, swipe, text, keyevent)",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "action": { "type": "string", "enum": ["tap", "swipe", "text", "key"] },
+                        "x": { "type": "integer" },
+                        "y": { "type": "integer" },
+                        "x2": { "type": "integer" },
+                        "y2": { "type": "integer" },
+                        "text": { "type": "string", "description": "Text to type, or key name/code for action=key" }
+                    },
+                    "required": ["action"]
+                }
+            },
+            {
+                "name": "device_logcat",
+                "description": "Dump recent Android logcat output",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "filter": { "type": "string", "default": "*:W", "description": "logcat filter spec" },
+                        "lines": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 100 }
+                    }
                 }
             }
         ]
