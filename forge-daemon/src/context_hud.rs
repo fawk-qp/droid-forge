@@ -97,49 +97,67 @@ const OLED_PAGE: &str = r#"<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>droid-forge HUD</title>
 <style>
-  html, body { background: #000; }
+  :root { color-scheme: dark; }
+  html, body { background: #000000; }
   body {
-    color: #d8d8d8;
+    color: #C9D1D9;
     font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
     margin: 0;
     padding: 16px;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
   h1 {
-    color: #fff;
+    color: #E6EDF3;
     font-size: 14px;
     font-weight: 600;
-    letter-spacing: 0.25em;
+    letter-spacing: 0.2em;
     margin: 0 0 16px;
   }
   .grid {
     display: grid;
-    gap: 10px;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   }
   .card {
-    border: 1px solid #1c1c1c;
+    background: #000000;
+    border: 1px solid #30363D;
+    min-width: 0;
     padding: 10px 12px;
   }
+  .card:has(.on) {
+    border-color: #E6EDF3;
+  }
   .label {
-    color: #5c5c5c;
-    font-size: 10px;
-    letter-spacing: 0.18em;
+    color: #8B949E;
+    font-size: 12px;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
   }
   .value {
+    color: #E6EDF3;
     font-size: 18px;
+    font-variant-numeric: tabular-nums;
     margin-top: 4px;
+    overflow-wrap: anywhere;
     white-space: pre-wrap;
-    word-break: break-word;
   }
-  .on { color: #ff453a; }
-  .off { color: #30d158; }
+  .value.on {
+    background: #E6EDF3;
+    color: #000000;
+    display: inline-block;
+    font-weight: 700;
+    padding: 1px 6px;
+  }
+  .value.off { color: #8B949E; }
   #diff {
-    color: #9a9a9a;
-    font-size: 12px;
+    color: #C9D1D9;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
     margin: 4px 0 0;
+    overflow-wrap: anywhere;
     white-space: pre-wrap;
-    word-break: break-word;
   }
 </style>
 </head>
@@ -153,7 +171,7 @@ const OLED_PAGE: &str = r#"<!doctype html>
   <div class="card"><div class="label">Sandboxes</div><div class="value" id="sandboxes">--</div></div>
   <div class="card"><div class="label">PIDs</div><div class="value" id="pids">--</div></div>
 </div>
-<div class="card" style="margin-top:10px">
+<div class="card" style="margin-top:8px">
   <div class="label">git diff --stat</div>
   <pre id="diff">--</pre>
 </div>
@@ -175,7 +193,7 @@ const OLED_PAGE: &str = r#"<!doctype html>
     var batt = b.level_pct != null ? b.level_pct + "%" : "--";
     if (b.charging) batt += " (charging)";
     text("battery", batt);
-    text("thermal", b.temp_c != null ? b.temp_c.toFixed(1) + " C" : "--");
+    text("thermal", b.temp_c != null ? b.temp_c.toFixed(1) + " \u00B0C" : "--");
 
     text("sandboxes", (d.active_sandboxes || []).join("\n") || "none");
     text("pids", (d.active_pids || []).join(", ") || "none");
