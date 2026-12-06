@@ -1,5 +1,6 @@
 mod context_hud;
 mod mcp;
+mod overlay;
 mod state;
 
 use anyhow::Result;
@@ -45,7 +46,22 @@ async fn main() -> Result<()> {
 
     tracing::info!(?args, "forge-daemon starting");
 
-    let state = Arc::new(AppState::new());
+    #[cfg(unix)]
+    let backend: Arc<dyn overlay::MountBackend> = Arc::new(overlay::NixMountBackend);
+    #[cfg(not(unix))]
+    let backend: Arc<dyn overlay::MountBackend> = Arc::new(overlay::UnsupportedMountBackend);
+
+    let base_rootfs = args
+        .base_rootfs
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("/"));
+    let sandbox_root = args
+        .sandbox_root
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("/tmp/forge-sandboxes"));
+    std::fs::create_dir_all(&sandbox_root)?;
+
+    let state = Arc::new(AppState::new(base_rootfs, sandbox_root, backend));
     let app = Router::new()
         .route("/", get(context_hud::oled_hud_page))
         .route("/ws", get(mcp::ws_handler))
